@@ -19,13 +19,13 @@ local lastRows = {}
 -- (that prices them too). Otherwise ask Daylight UI's Auction House.
 function ns.PriceAll()
     if ns.Mogul() then
-        local ids, names = {}, {}
+        local ids, names, its = {}, {}, {}
         for _, id in ipairs(lastRows) do
             local name = GetItemInfo and GetItemInfo(id) or (C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(id))
-            if name and #ids < 15 then ids[#ids + 1] = id; names[#names + 1] = name end
+            if name and #ids < 15 then ids[#ids + 1] = id; names[#names + 1] = name; its[#its + 1] = ns.byId[id] or false end
         end
         if #ids == 0 then return end
-        local ok, why = ns.SearchItems(ids, names)
+        local ok, why = ns.SearchItems(ids, names, its)
         if ok then ns.Print(("searching %d items in Mogul…"):format(#ids) .. (#lastRows > #ids and " (the first 15)" or ""))
         else ns.Print("couldn't search: " .. tostring(why) .. ".") end
         return
@@ -320,7 +320,7 @@ local function OnRowClick(self, button)
         ChatEdit_InsertLink(r.st.link)
         return
     end
-    local ok, why = ns.SearchItems({ r.it.id }, { r.st.name })
+    local ok, why = ns.SearchItems({ r.it.id }, { r.st.name }, { r.it })
     if not ok then ns.Print("couldn't search for " .. (r.st.link or r.st.name) .. ": " .. tostring(why) .. ".") end
 end
 
@@ -383,12 +383,13 @@ local function NewRow()
     b.ah:SetScript("OnClick", function(self)
         local d = self:GetParent().data
         if not d then return end
-        local ok, why = ns.SearchItems({ d.it.id }, { d.st.name })
+        local ok, why = ns.SearchItems({ d.it.id }, { d.st.name }, { d.it })
         if not ok then ns.Print("couldn't search: " .. tostring(why) .. ".") end
     end)
     b.ah:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Search the Auction House")
+        local d = self:GetParent().data
+        GameTooltip:SetText(d and d.it.c == "enchant" and "Search the Auction House for the formula" or "Search the Auction House")
         GameTooltip:Show()
     end)
     b.ah:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -448,7 +449,7 @@ local function FillRow(b, r)
     end
 
     local wantLF = ns.WantsLF(r.it) and not r.upcoming
-    local wantAH = ns.IsAHOpen() and not r.st.spell
+    local wantAH = ns.IsAHOpen() and (not r.st.spell or r.it.c == "enchant")
     if wantLF then b.lf:Show() else b.lf:Hide() end
     b.ah:ClearAllPoints()
     b.ah:SetPoint("LEFT", b, "LEFT", wantLF and 290 or 254, 0)

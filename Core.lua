@@ -791,12 +791,20 @@ function ns.Mogul()
 end
 
 -- Search one item (itemID) or a list of names. Returns true, or false + why.
-function ns.SearchItems(ids, names)
+-- Enchants are searched by their formula: pass the rows' items in its.
+function ns.SearchItems(ids, names, its)
+    ids, names = { unpack(ids) }, { unpack(names) }
+    for i, it in ipairs(its or {}) do
+        if it and it.c == "enchant" and ns.FormulaFor then
+            local fid, fname = ns.FormulaFor(it, names[i])
+            ids[i], names[i] = fid or false, fname
+        end
+    end
     local mogul = ns.Mogul()
     if mogul then
         local what
         if #ids == 1 then
-            what = ids[1]
+            what = ids[1] or names[1]
         else
             local parts = {}
             for _, n in ipairs(names) do parts[#parts + 1] = n .. "/exact" end

@@ -70,6 +70,15 @@ function ns.LoadForeverDB()
         end
     end
 
+    -- Enchanting formulas (class 9, subclass 8), to search the AH for the
+    -- formula of an enchant rather than the scroll.
+    ns.formulas = {}
+    for id, rec in pairs(D.item) do
+        if type(id) == "number" and type(rec) == "table" and rec[5] == 9 and rec[6] == 8 and type(rec[1]) == "string" then
+            ns.formulas[#ns.formulas + 1] = { id = id, n = rec[1] }
+        end
+    end
+
     local added = 0
     for id, rec in pairs(D.item) do
         if type(id) == "number" and type(rec) == "table" and rec[5] == 0 and SUBCLASS[rec[6]]
@@ -94,4 +103,29 @@ function ns.LoadForeverDB()
     ns.fdbState = "loaded"
     ns.fdbCount = added
     return true
+end
+
+-- The formula that teaches an enchant: its itemID when known, and the name
+-- to search otherwise. Forever renamed some enchants, and ForeverDB keeps
+-- some formulas under their old names, so client names are checked too.
+local function ClientName(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name = get and get(id)
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return name
+end
+
+function ns.FormulaFor(it, name)
+    if not it or it.c ~= "enchant" then return end
+    name = name or it.n
+    local want = "Formula: " .. name
+    if it.formula then return it.formula, want end
+    local list = ns.formulas or {}
+    for _, f in ipairs(list) do
+        if f.n == want then it.formula = f.id return f.id, want end
+    end
+    for _, f in ipairs(list) do
+        if ClientName(f.id) == want then it.formula = f.id return f.id, want end
+    end
+    return nil, want
 end
