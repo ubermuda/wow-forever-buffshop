@@ -1,0 +1,5 @@
+package-as: BuffShop
+
+ignore:
+  - art
+  - .github
