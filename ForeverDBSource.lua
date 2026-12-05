@@ -121,8 +121,12 @@ function ns.FormulaFor(it, name)
     local want = "Formula: " .. name
     if it.formula then return it.formula, want end
     local list = ns.formulas or {}
+    -- Forever renamed Mana to Intellect and Health to Stamina on some enchants.
+    local olds = { [want] = true }
+    olds[(want:gsub("Intellect$", "Mana"))] = true
+    olds[(want:gsub("Stamina$", "Health"))] = true
     for _, f in ipairs(list) do
-        if f.n == want then it.formula = f.id return f.id, want end
+        if olds[f.n] then it.formula = f.id return f.id, want end
     end
     for _, f in ipairs(list) do
         if ClientName(f.id) == want then it.formula = f.id return f.id, want end

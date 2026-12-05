@@ -15,6 +15,7 @@ Data.lua
 GearData.lua
 Core.lua
 ForeverDBSource.lua
+Sources.lua
 Stacking.lua
 UI.lua
 MinimapButton.lua

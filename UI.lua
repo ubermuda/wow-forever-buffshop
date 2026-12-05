@@ -276,6 +276,16 @@ local function ShowTooltip(self)
             GameTooltip:AddLine(("%s: %s%s"):format(from, Money(price), ago and (" (" .. ago .. " ago)") or ""), Ink("VALUE"))
         end
     end
+    local how = ns.Sources and ns.Sources(r.it)
+    if how then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Where to get it", Ink("TEXT"))
+        for _, l in ipairs(how.lines) do
+            local cr, cg, cb = Ink(l[2] or "LABEL")
+            GameTooltip:AddLine(l[1], cr, cg, cb, true)
+        end
+        GameTooltip:AddLine(" ")
+    end
     if r.alts and #r.alts > 0 then
         local tr, tg, tb = Ink("TEXT")
         GameTooltip:AddLine("Same buff: " .. table.concat(r.alts, ", "), tr, tg, tb, true)
@@ -301,6 +311,7 @@ local function ShowTooltip(self)
     end
     GameTooltip:AddLine("Right-click: put an LF message in your chat box", Ink("OFF"))
     GameTooltip:AddLine("Shift-click: link in chat", Ink("OFF"))
+    GameTooltip:AddLine(_G.TomTom and "Ctrl-click: where to get it, with a TomTom waypoint" or "Ctrl-click: print where to get it", Ink("OFF"))
     GameTooltip:Show()
 end
 
@@ -312,6 +323,10 @@ end
 local function OnRowClick(self, button)
     local r = self.data
     if not r then return end
+    if IsControlKeyDown() and button == "LeftButton" then
+        ns.PrintSources(r.it, r.st.name)
+        return
+    end
     if button == "RightButton" or r.st.spell then
         ChatFrame_OpenChat(ns.LFText(r) .. " ")
         return
