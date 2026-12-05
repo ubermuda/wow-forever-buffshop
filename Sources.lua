@@ -69,13 +69,13 @@ local function Pct(chance)
     return (("%.2f%%"):format(p):gsub("0%%$", "%%"))
 end
 
--- Pairs { id, chance, id, chance, ... } as a list sorted by chance, zeros dropped.
-local function Ranked(list)
+-- Pairs { id, chance, id, chance, ... } as a list sorted by chance (0: unknown).
+local function Ranked(list, skip)
     local out = {}
     if type(list) ~= "table" then return out end
     for i = 1, #list - 1, 2 do
         local id, ch = list[i], tonumber(list[i + 1]) or 0
-        if type(id) == "number" and ch > 0 then out[#out + 1] = { id = id, chance = ch } end
+        if type(id) == "number" and not (skip and skip[id]) then out[#out + 1] = { id = id, chance = ch } end
     end
     table.sort(out, function(a, b) return a.chance > b.chance end)
     return out
@@ -112,24 +112,29 @@ local function SourcesOf(D, id)
         if more > 0 then Add(("…and %d more vendor%s"):format(more, more > 1 and "s" or ""), "GOOD") end
     end
 
-    local drops = Ranked(D.drop and D.drop[id])
+    local sellers = {}
+    for _, npc in ipairs(type(vend) == "table" and vend or {}) do sellers[npc] = true end
+    local drops = Ranked(D.drop and D.drop[id], sellers)
     for i = 1, math.min(MAX_DROPS, #drops) do
         local d = drops[i]
         local zone = Where(d.id)
-        Add(("Drops from %s%s · %s"):format(NpcName(D, d.id), zone and (" (" .. zone .. ")") or "", Pct(d.chance)), "VALUE")
+        Add(("Drops from %s%s%s"):format(NpcName(D, d.id), zone and (" (" .. zone .. ")") or "",
+            d.chance > 0 and (" · " .. Pct(d.chance)) or ""), "VALUE")
     end
     if #drops > MAX_DROPS then Add(("…and %d more mobs"):format(#drops - MAX_DROPS), "VALUE") end
 
     local objs = Ranked(D.odrop and D.odrop[id])
     for i = 1, math.min(MAX_OTHER, #objs) do
         local o = D.obj and D.obj[objs[i].id]
-        Add(("Found in %s · %s"):format(type(o) == "table" and o[1] or "an object", Pct(objs[i].chance)), "VALUE")
+        Add(("Found in %s%s"):format(type(o) == "table" and o[1] or "an object",
+            objs[i].chance > 0 and (" · " .. Pct(objs[i].chance)) or ""), "VALUE")
     end
 
     local boxes = Ranked(D.idrop and D.idrop[id])
     for i = 1, math.min(MAX_OTHER, #boxes) do
         local b = D.item[boxes[i].id]
-        Add(("Inside %s · %s"):format(type(b) == "table" and b[1] or ("item " .. boxes[i].id), Pct(boxes[i].chance)), "VALUE")
+        Add(("Inside %s%s"):format(type(b) == "table" and b[1] or ("item " .. boxes[i].id),
+            boxes[i].chance > 0 and (" · " .. Pct(boxes[i].chance)) or ""), "VALUE")
     end
 
     local rew = D.rew and D.rew[id]
@@ -144,36 +149,121 @@ local function SourcesOf(D, id)
     return lines, way
 end
 
--- { lines = { { text, kind }, ... }, way = { map, x, y, title } or nil, formula = id or nil }
+-- ---------------------------------------------------------------------------
+-- Recipes
+-- ---------------------------------------------------------------------------
+local PROF_BY_SUB = {
+    [1] = "Leatherworking", [2] = "Tailoring", [3] = "Engineering", [4] = "Blacksmithing", [5] = "Cooking",
+    [6] = "Alchemy", [7] = "First Aid", [8] = "Enchanting", [9] = "Fishing",
+}
+-- BuffShop's own source tags for things crafted by a profession.
+local PROF_BY_SRC = {
+    alch = "Alchemy", cook = "Cooking", bs = "Blacksmithing", ench = "Enchanting", enchanter = "Enchanting",
+    lw = "Leatherworking", eng = "Engineering",
+}
+local SUB_BY_PROF = {}
+for sub, prof in pairs(PROF_BY_SUB) do SUB_BY_PROF[prof] = sub end
+
+local function Profession(it)
+    if it.c == "enchant" then return "Enchanting" end
+    return PROF_BY_SRC[it.src]
+end
+
+local function ClientName(id)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local name = get and get(id)
+    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return name
+end
+
+-- The recipe item that teaches an item: itemID, recipe name, profession.
+-- Forever renamed a few things (Mana enchants to Intellect, Health to
+-- Stamina) and ForeverDB keeps some recipes under their old names, so the
+-- names the client shows are checked too, for the item's own profession.
+function ns.RecipeFor(it, name)
+    if not it or not ns.recipes then return end
+    if it.recipe then return it.recipe.id, it.recipe.name, it.recipe.prof end
+    local names = {}
+    for _, n in pairs({ name or false, it.n or false }) do
+        if n then
+            names[#names + 1] = n
+            names[#names + 1] = (n:gsub("Intellect$", "Mana"))
+            names[#names + 1] = (n:gsub("Stamina$", "Health"))
+        end
+    end
+    local function Hit(r, shown)
+        it.recipe = { id = r.id, name = shown or r.n, prof = PROF_BY_SUB[r.sub] }
+        return r.id, it.recipe.name, it.recipe.prof
+    end
+    for _, n in ipairs(names) do
+        local r = n and ns.recipes[n]
+        if r then return Hit(r, r.n:match("^[^:]+: ") .. (name or it.n)) end
+    end
+    local prof = Profession(it)
+    local sub = prof and SUB_BY_PROF[prof]
+    if sub then
+        local wantName = name or it.n
+        for _, r in ipairs(ns.recipeList or {}) do
+            if r.sub == sub then
+                local cn = ClientName(r.id)
+                local makes = cn and cn:match("^[^:]+: (.+)$")
+                if makes == wantName then return Hit(r, cn) end
+            end
+        end
+    end
+end
+
+-- How to make an item, or nil when it isn't crafted:
+-- { id, name, prof, lines, way } for a recipe item, { trainer = prof } otherwise.
+local recipeCache = {}
+function ns.RecipeInfo(it, name)
+    if not it then return end
+    if recipeCache[it] then return recipeCache[it] end
+    local D = DB()
+    if not D then return end
+    local id, rname, prof = ns.RecipeFor(it, name)
+    local res
+    if id then
+        local lines, way = SourcesOf(D, id)
+        if #lines == 0 then lines = { { "No known source for the recipe.", "OFF" } } end
+        res = { id = id, name = rname, prof = prof, lines = lines, way = way }
+        recipeCache[it] = res
+    elseif Profession(it) then
+        -- Not cached: the client may still be loading recipe names.
+        res = { trainer = Profession(it) }
+    end
+    return res
+end
+
+-- ---------------------------------------------------------------------------
+-- Items
+-- ---------------------------------------------------------------------------
+-- { lines = { { text, kind }, ... }, way = { map, x, y, title } or nil }
 local cache = {}
 function ns.Sources(it)
     if not it then return end
     if cache[it] then return cache[it] end
     local D = DB()
-    local res
     if not D then
-        res = { lines = { { "Install ForeverDB to see where this comes from.", "OFF" } } }
-    elseif it.c == "enchant" then
-        local fid, fname = ns.FormulaFor(it)
-        if fid then
-            local lines, way = SourcesOf(D, fid)
-            table.insert(lines, 1, { fname, "LABEL" })
-            if #lines == 1 then lines[2] = { "No known source for the formula.", "OFF" } end
-            res = { lines = lines, way = way, formula = fid }
-        else
-            res = { lines = {
-                { "No formula item: Enchanting trainers teach it.", "LABEL" },
-                { "Ask an enchanter to put it on, or to make the scroll.", "OFF" },
-            } }
-        end
-    else
-        local lines, way = SourcesOf(D, it.id)
-        if #lines == 0 then lines = { { "Not sold or dropped anywhere known: it's crafted. Try the AH, or post an LF.", "OFF" } } end
-        res = { lines = lines, way = way }
+        return { lines = { { "Install ForeverDB to see where this comes from.", "OFF" } } }
     end
-    -- Formula names from the client can arrive later: don't keep a miss.
-    if not (it.c == "enchant" and not res.formula) then cache[it] = res end
-    return res
+    local lines, way = {}, nil
+    if it.kind ~= "spell" then lines, way = SourcesOf(D, it.id) end
+    if #lines == 0 then
+        local prof = Profession(it)
+        lines = { { prof and ("Crafted by " .. prof .. ": buy it on the AH, or post an LF.")
+            or "No known vendor or drop: try the AH, or post an LF.", "OFF" } }
+    end
+    cache[it] = { lines = lines, way = way }
+    return cache[it]
+end
+
+local function Waypoint(way)
+    local tt = _G.TomTom
+    if way and tt and tt.AddWaypoint then
+        pcall(tt.AddWaypoint, tt, way.map, way.x, way.y, { title = way.title, from = "BuffShop" })
+        print(("   TomTom waypoint: %s (%.1f, %.1f)"):format(way.title, way.x * 100, way.y * 100))
+    end
 end
 
 -- Prints where an item comes from, and points TomTom at the first place found.
@@ -182,9 +272,25 @@ function ns.PrintSources(it, name)
     if not s then return end
     ns.Print("where to get " .. (name or it.n) .. ":")
     for _, l in ipairs(s.lines) do print("   " .. l[1]) end
-    local tt = _G.TomTom
-    if s.way and tt and tt.AddWaypoint then
-        pcall(tt.AddWaypoint, tt, s.way.map, s.way.x, s.way.y, { title = s.way.title, from = "BuffShop" })
-        print(("   TomTom waypoint: %s (%.1f, %.1f)"):format(s.way.title, s.way.x * 100, s.way.y * 100))
+    Waypoint(s.way)
+end
+
+-- Same for the item's recipe.
+function ns.PrintRecipe(it, name)
+    local r = ns.RecipeInfo(it, name)
+    if not r then ns.Print((name or it.n) .. " isn't crafted.") return end
+    if r.trainer then
+        ns.Print(("%s: no recipe item known, so %s trainers most likely teach it."):format(name or it.n, r.trainer))
+        return
     end
+    ns.Print(("where to get %s (%s):"):format(r.name, r.prof or "recipe"))
+    for _, l in ipairs(r.lines) do print("   " .. l[1]) end
+    Waypoint(r.way)
+end
+
+-- Searches the Auction House for the item's recipe.
+function ns.SearchRecipe(it, name)
+    local r = ns.RecipeInfo(it, name)
+    if not (r and r.id) then return false, "there's no recipe item for it" end
+    return ns.SearchItems({ r.id }, { r.name })
 end

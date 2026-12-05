@@ -70,12 +70,21 @@ function ns.LoadForeverDB()
         end
     end
 
-    -- Enchanting formulas (class 9, subclass 8), to search the AH for the
-    -- formula of an enchant rather than the scroll.
-    ns.formulas = {}
+    -- Recipes (class 9): "Recipe: X", "Formula: X", "Pattern: X"... indexed
+    -- by what they make, X, to look up the recipe of a crafted item.
+    ns.recipes, ns.recipeList = {}, {}
     for id, rec in pairs(D.item) do
-        if type(id) == "number" and type(rec) == "table" and rec[5] == 9 and rec[6] == 8 and type(rec[1]) == "string" then
-            ns.formulas[#ns.formulas + 1] = { id = id, n = rec[1] }
+        if type(id) == "number" and type(rec) == "table" and rec[5] == 9 and type(rec[1]) == "string" then
+            local makes = rec[1]:match("^[^:]+: (.+)$")
+            if makes and not Skip(rec[1]) and not rec[1]:find("Deprecated") and not rec[1]:find("%[PH%]") then
+                -- Two recipes for one item (an old copy, one per faction): prefer one with a known source.
+                local known = (D.vend and D.vend[id] or D.drop and D.drop[id] or D.rew and D.rew[id]
+                    or D.odrop and D.odrop[id] or D.idrop and D.idrop[id]) and true or false
+                local r = { id = id, n = rec[1], sub = rec[6], makes = makes, known = known }
+                ns.recipeList[#ns.recipeList + 1] = r
+                local cur = ns.recipes[makes]
+                if not cur or (known and not cur.known) or (known == cur.known and id < cur.id) then ns.recipes[makes] = r end
+            end
         end
     end
 
@@ -105,31 +114,3 @@ function ns.LoadForeverDB()
     return true
 end
 
--- The formula that teaches an enchant: its itemID when known, and the name
--- to search otherwise. Forever renamed some enchants, and ForeverDB keeps
--- some formulas under their old names, so client names are checked too.
-local function ClientName(id)
-    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    local name = get and get(id)
-    if not name and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
-    return name
-end
-
-function ns.FormulaFor(it, name)
-    if not it or it.c ~= "enchant" then return end
-    name = name or it.n
-    local want = "Formula: " .. name
-    if it.formula then return it.formula, want end
-    local list = ns.formulas or {}
-    -- Forever renamed Mana to Intellect and Health to Stamina on some enchants.
-    local olds = { [want] = true }
-    olds[(want:gsub("Intellect$", "Mana"))] = true
-    olds[(want:gsub("Stamina$", "Health"))] = true
-    for _, f in ipairs(list) do
-        if olds[f.n] then it.formula = f.id return f.id, want end
-    end
-    for _, f in ipairs(list) do
-        if ClientName(f.id) == want then it.formula = f.id return f.id, want end
-    end
-    return nil, want
-end

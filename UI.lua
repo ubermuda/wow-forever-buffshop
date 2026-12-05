@@ -284,6 +284,12 @@ local function ShowTooltip(self)
             local cr, cg, cb = Ink(l[2] or "LABEL")
             GameTooltip:AddLine(l[1], cr, cg, cb, true)
         end
+        local rec = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name)
+        if rec and rec.id then
+            GameTooltip:AddLine(rec.name .. ": hover the Recipe button for where to get it", Ink("OFF"))
+        elseif rec and rec.trainer then
+            GameTooltip:AddLine("No recipe item known: " .. rec.trainer .. " trainers most likely teach it.", Ink("OFF"))
+        end
         GameTooltip:AddLine(" ")
     end
     if r.alts and #r.alts > 0 then
@@ -409,6 +415,43 @@ local function NewRow()
     end)
     b.ah:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
+    b.rcp = Btn(b, "Recipe", 50, 20)
+    b.rcp:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.rcp:SetScript("OnClick", function(self, button)
+        local d = self:GetParent().data
+        if not d then return end
+        if button == "RightButton" then
+            local ok, why = ns.SearchRecipe(d.it, d.st.name)
+            if not ok then ns.Print("couldn't search for the recipe: " .. tostring(why) .. ".") end
+        else
+            ns.PrintRecipe(d.it, d.st.name)
+        end
+    end)
+    b.rcp:HookScript("OnEnter", function(self)
+        local d = self:GetParent().data
+        local rec = d and ns.RecipeInfo(d.it, d.st.name)
+        if not rec then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if rec.id then
+            GameTooltip:SetHyperlink("item:" .. rec.id)
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Where to get it", Ink("TEXT"))
+            for _, l in ipairs(rec.lines) do
+                local cr, cg, cb = Ink(l[2] or "LABEL")
+                GameTooltip:AddLine(l[1], cr, cg, cb, true)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(_G.TomTom and "Click: print this, with a TomTom waypoint" or "Click: print this in chat", Ink("OFF"))
+            GameTooltip:AddLine(ns.IsAHOpen() and "Right-click: search the Auction House for it"
+                or "Right-click (AH open): search the Auction House for it", Ink("OFF"))
+        else
+            GameTooltip:SetText("No recipe item known")
+            GameTooltip:AddLine(rec.trainer .. " trainers most likely teach it.", 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    b.rcp:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
     b:SetScript("OnEnter", ShowTooltip)
     b:SetScript("OnLeave", HideTooltip)
     b:SetScript("OnClick", OnRowClick)
@@ -465,10 +508,16 @@ local function FillRow(b, r)
 
     local wantLF = ns.WantsLF(r.it) and not r.upcoming
     local wantAH = ns.IsAHOpen() and (not r.st.spell or r.it.c == "enchant")
-    if wantLF then b.lf:Show() else b.lf:Hide() end
-    b.ah:ClearAllPoints()
-    b.ah:SetPoint("LEFT", b, "LEFT", wantLF and 290 or 254, 0)
-    if wantAH then b.ah:Show() else b.ah:Hide() end
+    local wantRcp = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name) ~= nil
+    local x = 254
+    for _, slot in ipairs({ { b.lf, wantLF, 36 }, { b.ah, wantAH, 36 }, { b.rcp, wantRcp, 52 } }) do
+        local btn, want, w = slot[1], slot[2], slot[3]
+        btn:ClearAllPoints()
+        btn:SetPoint("LEFT", b, "LEFT", x, 0)
+        if want then btn:Show(); x = x + w else btn:Hide() end
+    end
+    -- The sub line on the right never runs under the buttons.
+    b.src:SetWidth(math.max(60, CONTENT_W - x - 8))
 end
 
 -- ---------------------------------------------------------------------------
