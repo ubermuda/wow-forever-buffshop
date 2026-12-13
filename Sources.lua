@@ -12,10 +12,17 @@ local ADDON, ns = ...
 
 local MAX_VENDORS, MAX_DROPS, MAX_OTHER = 4, 3, 2
 
+-- The loaded ForeverDB, if something loaded it. BuffShop doesn't load it for
+-- this: it reads its own copy (ns.fdbCopy, see ForeverDBSource.lua).
 local function DB()
-    if ns.LoadForeverDB then ns.LoadForeverDB() end
     local D = _G.ForeverDB
     if type(D) == "table" and type(D.item) == "table" then return D end
+end
+
+local function CopyOf(kind, id)
+    local copy = ns.fdbCopy
+    local t = type(copy) == "table" and copy[kind]
+    return type(t) == "table" and t[id] or nil
 end
 
 local function MapName(mapID)
@@ -169,6 +176,55 @@ local function Profession(it)
     return PROF_BY_SRC[it.src]
 end
 
+-- ---------------------------------------------------------------------------
+-- The player's professions, from the skill list. Names are English, so on
+-- another client language, with no skill API, or with a skill section
+-- collapsed (its lines don't show), the answer is "maybe": callers then
+-- treat the profession as known.
+-- ---------------------------------------------------------------------------
+local profSet, profSure, profDirty = {}, false, true
+
+local function ReadProfessions()
+    profSet, profSure, profDirty = {}, false, false
+    if not ns.isEnglish then return end
+    if GetNumSkillLines and GetSkillLineInfo then
+        local sure = true
+        for i = 1, GetNumSkillLines() or 0 do
+            local name, isHeader, isExpanded = GetSkillLineInfo(i)
+            if isHeader then
+                if not isExpanded then sure = false end
+            elseif name then
+                profSet[name] = true
+            end
+        end
+        profSure = sure
+    elseif GetProfessions and GetProfessionInfo then
+        local list = { GetProfessions() }
+        for i = 1, 6 do
+            local idx = list[i]
+            local name = idx and GetProfessionInfo(idx)
+            if name then profSet[name] = true end
+        end
+        profSure = true
+    end
+end
+
+-- true when the player has the profession, or when BuffShop can't tell.
+function ns.HasProfession(prof)
+    if not prof then return true end
+    if profDirty then ReadProfessions() end
+    if profSet[prof] then return true end
+    return not profSure
+end
+
+local skillWatch = CreateFrame("Frame")
+skillWatch:RegisterEvent("SKILL_LINES_CHANGED")
+skillWatch:RegisterEvent("PLAYER_LOGIN")
+skillWatch:SetScript("OnEvent", function()
+    profDirty = true
+    if ns.QueueRefresh then ns.QueueRefresh() end
+end)
+
 local function ClientName(id)
     local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local name = get and get(id)
@@ -219,8 +275,18 @@ local recipeCache = {}
 function ns.RecipeInfo(it, name)
     if not it then return end
     if recipeCache[it] then return recipeCache[it] end
+    local saved = CopyOf("rsrc", it.id)
+    if saved then
+        local res = { id = saved.id, name = (name and saved.prefix) and (saved.prefix .. name) or saved.name,
+                      prof = saved.prof, lines = saved.lines, way = saved.way }
+        recipeCache[it] = res
+        return res
+    end
     local D = DB()
-    if not D then return end
+    if not D then
+        if Profession(it) and ns.fdbCopy then return { trainer = Profession(it) } end
+        return
+    end
     local id, rname, prof = ns.RecipeFor(it, name)
     local res
     if id then
@@ -243,12 +309,17 @@ local cache = {}
 function ns.Sources(it)
     if not it then return end
     if cache[it] then return cache[it] end
+    local saved = CopyOf("src", it.id)
+    if saved then
+        cache[it] = { lines = saved.lines, way = saved.way }
+        return cache[it]
+    end
     local D = DB()
-    if not D then
+    if not D and not ns.fdbCopy then
         return { lines = { { "Install ForeverDB to see where this comes from.", "OFF" } } }
     end
     local lines, way = {}, nil
-    if it.kind ~= "spell" then lines, way = SourcesOf(D, it.id) end
+    if D and it.kind ~= "spell" then lines, way = SourcesOf(D, it.id) end
     if #lines == 0 then
         local prof = Profession(it)
         lines = { { prof and ("Crafted by " .. prof .. ": buy it on the AH, or post an LF.")
@@ -293,4 +364,38 @@ function ns.SearchRecipe(it, name)
     local r = ns.RecipeInfo(it, name)
     if not (r and r.id) then return false, "there's no recipe item for it" end
     return ns.SearchItems({ r.id }, { r.name })
+end
+
+-- ---------------------------------------------------------------------------
+-- BuffShop's copy of ForeverDB: where each item, and each item's recipe,
+-- comes from, worked out once while ForeverDB is loaded.
+-- ---------------------------------------------------------------------------
+function ns.BuildSourceCopy(D, items, recipes)
+    local byMakes = {}
+    for _, r in ipairs(recipes) do
+        local cur = byMakes[r.makes]
+        if not cur or (r.known and not cur.known) or (r.known == cur.known and r.id < cur.id) then byMakes[r.makes] = r end
+    end
+    local list, seen = {}, {}
+    for _, t in ipairs(items) do list[#list + 1] = t; seen[t.id] = true end
+    for _, it in ipairs(ns.items) do
+        if it.kind ~= "spell" and not seen[it.id] then list[#list + 1] = it; seen[it.id] = true end
+    end
+
+    local src, rsrc = {}, {}
+    for _, it in ipairs(list) do
+        local lines, way = SourcesOf(D, it.id)
+        if #lines > 0 then src[it.id] = { lines = lines, way = way } end
+        local r
+        for _, n in ipairs({ it.n, (it.n:gsub("Intellect$", "Mana")), (it.n:gsub("Stamina$", "Health")) }) do
+            r = r or byMakes[n]
+        end
+        if r then
+            local rl, rway = SourcesOf(D, r.id)
+            if #rl == 0 then rl = { { "No known source for the recipe.", "OFF" } } end
+            local prefix = r.n:match("^[^:]+: ") or ""
+            rsrc[it.id] = { id = r.id, name = prefix .. it.n, prefix = prefix, prof = PROF_BY_SUB[r.sub], lines = rl, way = rway }
+        end
+    end
+    return src, rsrc
 end

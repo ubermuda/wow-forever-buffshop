@@ -224,27 +224,6 @@ local function Money(copper)
     return ("%dc"):format(c)
 end
 
--- DaylightMogul's market price, then Daylight UI's Auction House, then Auctionator.
-function ns.Price(id)
-    local mogul = ns.Mogul and ns.Mogul()
-    if mogul and mogul.PriceInfo then
-        local ok, price, seenAt = pcall(mogul.PriceInfo, id)
-        if ok and type(price) == "number" then return price, seenAt, "DaylightMogul" end
-    elseif mogul and mogul.Price then
-        local ok, price = pcall(mogul.Price, id)
-        if ok and type(price) == "number" then return price, nil, "DaylightMogul" end
-    end
-    local ap = DaylightUI and DaylightUI.AuctionPrices
-    if ap then
-        local price, seenAt
-        if ap.Shown then price, seenAt = ap.Shown(id) end
-        if not price and ap.Item then price, seenAt = ap.Item(id) end
-        if price then return price, seenAt, "Daylight UI" end
-    end
-    local p = ns.AHPrice(id)
-    if p then return p, nil, "Auctionator" end
-end
-
 -- ---------------------------------------------------------------------------
 -- Rows
 -- ---------------------------------------------------------------------------
@@ -285,7 +264,10 @@ local function ShowTooltip(self)
             GameTooltip:AddLine(l[1], cr, cg, cb, true)
         end
         local rec = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name)
-        if rec and rec.id then
+        local mine = rec and ns.HasProfession(rec.prof or rec.trainer)
+        if rec and not mine then
+            GameTooltip:AddLine(("Made by %s, which you don't have."):format(rec.prof or rec.trainer), Ink("OFF"))
+        elseif rec and rec.id then
             GameTooltip:AddLine(rec.name .. ": hover the Recipe button for where to get it", Ink("OFF"))
         elseif rec and rec.trainer then
             GameTooltip:AddLine("No recipe item known: " .. rec.trainer .. " trainers most likely teach it.", Ink("OFF"))
@@ -298,6 +280,10 @@ local function ShowTooltip(self)
     end
     if r.it.avail then
         GameTooltip:AddLine(("Realistically available from level %d"):format(r.it.avail), Ink("LABEL"))
+    end
+    if not r.st.spell then
+        local n, who = ns.Kit.AltStock(r.it.id)
+        if n and n > 0 then GameTooltip:AddLine(("Your other characters have %d: %s"):format(n, table.concat(who, ", ")), Ink("TEXT"), true) end
     end
     if r.active then GameTooltip:AddLine("You have this buff now.", Ink("GOOD")) end
     if r.replaces then GameTooltip:AddLine("Using it replaces: " .. r.replaces, Ink("WARN")) end
@@ -508,7 +494,9 @@ local function FillRow(b, r)
 
     local wantLF = ns.WantsLF(r.it) and not r.upcoming
     local wantAH = ns.IsAHOpen() and (not r.st.spell or r.it.c == "enchant")
-    local wantRcp = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name) ~= nil
+    -- The Recipe button only for professions this character has.
+    local rec = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name)
+    local wantRcp = rec ~= nil and ns.HasProfession(rec.prof or rec.trainer)
     local x = 254
     for _, slot in ipairs({ { b.lf, wantLF, 36 }, { b.ah, wantAH, 36 }, { b.rcp, wantRcp, 52 } }) do
         local btn, want, w = slot[1], slot[2], slot[3]
@@ -681,6 +669,8 @@ local function CreateMainFrame()
         })
     end
     frame:EnableMouse(true)
+    -- Dragged like any window, its spot saved in BuffShopDB. (Not a Daylight UI
+    -- mover: those only move in /dui unlock, which is for HUD pieces.)
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self) self:StartMoving() end)

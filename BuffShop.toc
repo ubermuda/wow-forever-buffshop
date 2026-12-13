@@ -7,15 +7,23 @@
 ## X-Category: Inventory
 ## Version: @project-version@
 ## IconTexture: Interface\Icons\INV_Potion_32
-## OptionalDeps: DaylightUI, DaylightUI_AuctionHouse, Auctionator
+## OptionalDeps: DaylightUI, DaylightUI_AuctionHouse, DaylightMogul, Auctionator
 ## SavedVariables: BuffShopDB
 ## SavedVariablesPerCharacter: BuffShopCharDB
 
+Daylight.lua
 Data.lua
 GearData.lua
 Core.lua
+Effects.lua
+Profiles.lua
+Market.lua
+Chat.lua
 ForeverDBSource.lua
 Sources.lua
 Stacking.lua
 UI.lua
 MinimapButton.lua
+Shop.lua
+Options.lua
+Slash.lua

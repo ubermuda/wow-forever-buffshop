@@ -45,7 +45,3 @@ None are required.
 ## Notes
 
 Stacking rules follow the current WoW: Forever community guides. You get one flask, one Well Fed food and one oil or stone per weapon, and elixirs for different stats stack. If your game shows otherwise, BuffShop notices from your buffs. Buffs are read outside combat only.
-
-## License
-
-MIT, see `LICENSE`.
