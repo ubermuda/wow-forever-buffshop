@@ -224,27 +224,6 @@ local function Money(copper)
     return ("%dc"):format(c)
 end
 
--- DaylightMogul's market price, then Daylight UI's Auction House, then Auctionator.
-function ns.Price(id)
-    local mogul = ns.Mogul and ns.Mogul()
-    if mogul and mogul.PriceInfo then
-        local ok, price, seenAt = pcall(mogul.PriceInfo, id)
-        if ok and type(price) == "number" then return price, seenAt, "DaylightMogul" end
-    elseif mogul and mogul.Price then
-        local ok, price = pcall(mogul.Price, id)
-        if ok and type(price) == "number" then return price, nil, "DaylightMogul" end
-    end
-    local ap = DaylightUI and DaylightUI.AuctionPrices
-    if ap then
-        local price, seenAt
-        if ap.Shown then price, seenAt = ap.Shown(id) end
-        if not price and ap.Item then price, seenAt = ap.Item(id) end
-        if price then return price, seenAt, "Daylight UI" end
-    end
-    local p = ns.AHPrice(id)
-    if p then return p, nil, "Auctionator" end
-end
-
 -- ---------------------------------------------------------------------------
 -- Rows
 -- ---------------------------------------------------------------------------
@@ -285,7 +264,10 @@ local function ShowTooltip(self)
             GameTooltip:AddLine(l[1], cr, cg, cb, true)
         end
         local rec = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name)
-        if rec and rec.id then
+        local mine = rec and ns.HasProfession(rec.prof or rec.trainer)
+        if rec and not mine then
+            GameTooltip:AddLine(("Made by %s, which you don't have."):format(rec.prof or rec.trainer), Ink("OFF"))
+        elseif rec and rec.id then
             GameTooltip:AddLine(rec.name .. ": hover the Recipe button for where to get it", Ink("OFF"))
         elseif rec and rec.trainer then
             GameTooltip:AddLine("No recipe item known: " .. rec.trainer .. " trainers most likely teach it.", Ink("OFF"))
@@ -296,8 +278,27 @@ local function ShowTooltip(self)
         local tr, tg, tb = Ink("TEXT")
         GameTooltip:AddLine("Same buff: " .. table.concat(r.alts, ", "), tr, tg, tb, true)
     end
+    if r.it.base then
+        local bname = ns.ItemName(r.it.base)
+        GameTooltip:AddLine(("DIY heirloom: put it on %s (%s, no level requirement)."):format(bname or "the base item", r.it.slot), Ink("GOOD"), true)
+        GameTooltip:AddLine("The Base button finds the item; the enchant then carries over from level 1.", Ink("OFF"), true)
+        if r.it.note then GameTooltip:AddLine(r.it.note, Ink("WARN"), true) end
+    end
+    if r.cheaper and #r.cheaper > 0 then
+        GameTooltip:AddLine("Cheaper: " .. table.concat(r.cheaper, ", ") .. " (turn off Best only to list them)", Ink("TEXT"), true)
+    end
+    local mats = ns.MatsFor and ns.MatsFor(r.it, r.st.name)
+    if mats then
+        local parts = {}
+        for _, m in ipairs(mats.mats) do parts[#parts + 1] = m.n .. "x " .. (ns.ItemName(m.id) or ("item " .. m.id)) end
+        GameTooltip:AddLine("Mats: " .. table.concat(parts, ", "), Ink("TEXT"), true)
+    end
     if r.it.avail then
         GameTooltip:AddLine(("Realistically available from level %d"):format(r.it.avail), Ink("LABEL"))
+    end
+    if not r.st.spell then
+        local n, who = ns.Kit.AltStock(r.it.id)
+        if n and n > 0 then GameTooltip:AddLine(("Your other characters have %d: %s"):format(n, table.concat(who, ", ")), Ink("TEXT"), true) end
     end
     if r.active then GameTooltip:AddLine("You have this buff now.", Ink("GOOD")) end
     if r.replaces then GameTooltip:AddLine("Using it replaces: " .. r.replaces, Ink("WARN")) end
@@ -308,7 +309,7 @@ local function ShowTooltip(self)
     for _, rule in ipairs(r.rules or {}) do GameTooltip:AddLine(rule, Ink("OFF")) end
     if r.upcoming then GameTooltip:AddLine(("Usable at level %d"):format(r.st.req), Ink("WARN")) end
     if r.st.spell then
-        GameTooltip:AddLine(("Suggested from level %d"):format(r.st.req), Ink("OFF"))
+        if not r.it.base then GameTooltip:AddLine(("Suggested from level %d"):format(r.st.req), Ink("OFF")) end
     else
         GameTooltip:AddLine(ns.IsAHOpen() and "Click: search the Auction House" or "Open the Auction House, then click to search it", Ink("OFF"))
     end
@@ -452,6 +453,93 @@ local function NewRow()
     end)
     b.rcp:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
+    -- Mats: an enchant's reagents. Click buys what you're short of, right-click lists them.
+    b.mats = Btn(b, "Mats", 42, 20)
+    b.mats:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.mats:SetScript("OnClick", function(self, button)
+        local d = self:GetParent().data
+        if not d then return end
+        if button == "RightButton" then ns.PrintMats(d.it, d.st.name) return end
+        local ok, why = ns.BuyMats(d.it, d.st.name)
+        if not ok then ns.Print("couldn't search for the mats: " .. tostring(why) .. ".") end
+    end)
+    b.mats:HookScript("OnEnter", function(self)
+        local d = self:GetParent().data
+        local info = d and ns.MatsFor(d.it, d.st.name)
+        if not info then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(info.skill > 0 and ("Mats (Enchanting %d)"):format(info.skill) or "Mats")
+        local list, short, total = ns.MatsStatus(info)
+        for _, m in ipairs(list) do
+            local left = ("%dx %s"):format(m.n, m.name or ("item " .. m.id))
+            local bits = {}
+            if m.need == 0 then bits[1] = "have"
+            else
+                if m.have > 0 then bits[#bits + 1] = ("have %d"):format(m.have) end
+                if m.price then bits[#bits + 1] = Money(m.price) .. " each" end
+            end
+            local right = table.concat(bits, " · ")
+            local lr, lg, lb = Ink(m.need == 0 and "GOOD" or "VALUE")
+            local rr, rg, rb = Ink(m.need == 0 and "GOOD" or "TEXT")
+            GameTooltip:AddDoubleLine(left, right, lr, lg, lb, rr, rg, rb)
+        end
+        if short > 0 and total then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("To buy", Money(total), Ink("LABEL"))
+        elseif short == 0 then
+            GameTooltip:AddLine("You have everything (bags and bank).", Ink("GOOD"))
+        end
+        if info.formula then
+            local fname = ns.ItemName(info.formula)
+            GameTooltip:AddLine((fname or "Formula") .. (info.skill > 0 and (" teaches it, at %d."):format(info.skill) or "."), Ink("OFF"), true)
+        end
+        GameTooltip:AddLine(" ")
+        if short > 0 then
+            GameTooltip:AddLine(not ns.IsAHOpen() and "Click (AH open): search what you're missing"
+                or ns.Mogul() and "Click: search what you're missing, all at once"
+                or "Click: search what you're missing, one per click", Ink("OFF"))
+        end
+        GameTooltip:AddLine("Right-click: list them in chat", Ink("OFF"))
+        GameTooltip:Show()
+    end)
+    b.mats:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Base: the low-level item a DIY heirloom enchant goes on.
+    b.base = Btn(b, "Base", 42, 20)
+    b.base:SetScript("OnClick", function(self)
+        local d = self:GetParent().data
+        local id = d and d.it.base
+        if not id then return end
+        local name = ns.ItemName(id)
+        if ns.IsAHOpen() and name then
+            local ok, why = ns.SearchItems({ id }, { name })
+            if not ok then ns.Print("couldn't search: " .. tostring(why) .. ".") end
+        else
+            ns.PrintSources(ns.BaseItem(id), name or ("item " .. id))
+        end
+    end)
+    b.base:HookScript("OnEnter", function(self)
+        local d = self:GetParent().data
+        local id = d and d.it.base
+        if not id then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetHyperlink("item:" .. id)
+        GameTooltip:AddLine(" ")
+        local how = ns.Sources and ns.Sources(ns.BaseItem(id))
+        if how then
+            GameTooltip:AddLine("Where to get it", Ink("TEXT"))
+            for _, l in ipairs(how.lines) do
+                local cr, cg, cb = Ink(l[2] or "LABEL")
+                GameTooltip:AddLine(l[1], cr, cg, cb, true)
+            end
+            GameTooltip:AddLine(" ")
+        end
+        GameTooltip:AddLine(ns.IsAHOpen() and "Click: search the Auction House for it"
+            or (_G.TomTom and "Click: print where to get it, with a TomTom waypoint" or "Click: print where to get it"), Ink("OFF"))
+        GameTooltip:Show()
+    end)
+    b.base:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
     b:SetScript("OnEnter", ShowTooltip)
     b:SetScript("OnLeave", HideTooltip)
     b:SetScript("OnClick", OnRowClick)
@@ -466,7 +554,12 @@ local function FillRow(b, r)
     if r.st.spell or not qc then b.name:SetTextColor(Ink("VALUE")) else b.name:SetTextColor(qc.r, qc.g, qc.b) end
 
     -- Sub line: the effect. The level only shows (right side) when it's ahead of you.
-    b.desc:SetText(ns.EffectText(r.it))
+    if r.it.base then
+        local bname = ns.ItemName(r.it.base)
+        b.desc:SetText(("on %s · %s"):format(bname or "…", ns.EffectText(r.it)))
+    else
+        b.desc:SetText(ns.EffectText(r.it))
+    end
     local dr, dg, db = Ink("TEXT")
     b.desc:SetTextColor(dr * DESC_DIM, dg * DESC_DIM, db * DESC_DIM)
 
@@ -491,6 +584,9 @@ local function FillRow(b, r)
         local more = #r.overlaps > 1 and (" +" .. (#r.overlaps - 1)) or ""
         b.src:SetText("Same stat as " .. r.overlaps[1] .. more)
         b.src:SetTextColor(Ink("LABEL"))
+    elseif r.it.base and select(2, ns.Owned(ns.BaseItem(r.it.base))) + ns.Owned(ns.BaseItem(r.it.base)) > 0 then
+        b.src:SetText("Have base")          -- the low-level item is already yours
+        b.src:SetTextColor(Ink("GOOD"))
     elseif ns.merchantItems[r.it.id] and not r.st.spell then
         b.src:SetText("Sold here")          -- worth knowing at a vendor
         b.src:SetTextColor(Ink("GOOD"))
@@ -508,16 +604,26 @@ local function FillRow(b, r)
 
     local wantLF = ns.WantsLF(r.it) and not r.upcoming
     local wantAH = ns.IsAHOpen() and (not r.st.spell or r.it.c == "enchant")
-    local wantRcp = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name) ~= nil
+    -- The Recipe button only for professions this character has.
+    local rec = ns.RecipeInfo and ns.RecipeInfo(r.it, r.st.name)
+    local wantRcp = rec ~= nil and ns.HasProfession(rec.prof or rec.trainer)
+    local mats = ns.MatsFor and ns.MatsFor(r.it, r.st.name)
+    if mats then ns.WarmMats(mats) end
+    local wantMats = mats ~= nil and not r.upcoming
+    local wantBase = r.it.base ~= nil
     local x = 254
-    for _, slot in ipairs({ { b.lf, wantLF, 36 }, { b.ah, wantAH, 36 }, { b.rcp, wantRcp, 52 } }) do
+    for _, slot in ipairs({ { b.lf, wantLF, 36 }, { b.ah, wantAH, 36 }, { b.base, wantBase, 44 },
+                            { b.mats, wantMats, 44 }, { b.rcp, wantRcp, 52 } }) do
         local btn, want, w = slot[1], slot[2], slot[3]
         btn:ClearAllPoints()
         btn:SetPoint("LEFT", b, "LEFT", x, 0)
         if want then btn:Show(); x = x + w else btn:Hide() end
     end
-    -- The sub line on the right never runs under the buttons.
-    b.src:SetWidth(math.max(60, CONTENT_W - x - 8))
+    -- The sub line on the right never runs under the buttons; with every
+    -- button showing there's no room, and the tooltip says the same.
+    local room = CONTENT_W - x - 8
+    b.src:SetWidth(math.max(1, room))
+    b.src:SetShown(room >= 40)
 end
 
 -- ---------------------------------------------------------------------------
@@ -574,7 +680,7 @@ end
 
 local SHORT_TYPE = {
     flask = "Flasks", elixir = "Elixirs", potion = "Potions", food = "Food", drink = "Drinks", scroll = "Scrolls",
-    weapon = "Oils & stones", gear = "Upgrades", enchant = "Enchants", special = "Special", custom = "My items",
+    weapon = "Oils & stones", gear = "Upgrades", enchant = "Enchants", heirloom = "Heirlooms", special = "Special", custom = "My items",
 }
 
 local function TypesSummary()
@@ -681,6 +787,8 @@ local function CreateMainFrame()
         })
     end
     frame:EnableMouse(true)
+    -- Dragged like any window, its spot saved in BuffShopDB. (Not a Daylight UI
+    -- mover: those only move in /dui unlock, which is for HUD pieces.)
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self) self:StartMoving() end)

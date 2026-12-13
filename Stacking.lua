@@ -16,6 +16,19 @@ end
 
 local function Secret(v) return issecretvalue and issecretvalue(v) end
 
+-- True when the game hides aura values from addons right now (in a fight, an
+-- encounter or a restricted instance). Reading them then raises a taint error,
+-- so the buff scan stops early instead.
+local function AurasHidden()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    local S = C_Secrets
+    if S and S.ShouldAurasBeSecret then
+        local ok, hidden = pcall(S.ShouldAurasBeSecret)
+        if ok and hidden and not Secret(hidden) then return true end
+    end
+    return false
+end
+
 -- The groups an item takes a slot in; two items sharing a group don't stack.
 function ns.StackGroups(it)
     local name = it.n or ""
@@ -61,12 +74,15 @@ end
 -- -> { [group] = { name = buff name, itemID = id or nil } }, { [itemID] = true }
 function ns.ActiveBuffs()
     local groups, items, elixirs = {}, {}, {}
-    if InCombatLockdown and InCombatLockdown() then return groups, items, true end
+    if AurasHidden() then return groups, items, true end
     local wf = WellFedName()
     for i = 1, 60 do
         local name, spellID, expires
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-            local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            -- The game can still refuse (aura values secret for an addon): stop
+            -- and report the buffs as unreadable, as in combat.
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+            if not ok then return {}, {}, true end
             if not a then break end
             name, spellID, expires = a.name, a.spellId, a.expirationTime
         elseif UnitBuff then

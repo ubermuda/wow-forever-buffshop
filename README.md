@@ -17,6 +17,8 @@ Unzip into `World of Warcraft/_forever_/Interface/AddOns/` so you get `AddOns/Bu
 - Stacking notes on rows: Active, Replaces Well Fed, Same stat as...
 - One-click Auction House search and Search all (DaylightMogul, DaylightUI's Auction House or the game's own). Prices show from Mogul, DaylightUI or Auctionator.
 - The LF button posts "LF [item]" for enchants (you can change the text and channel).
+- The Mats button on enchants lists the reagents, what you already have (bags and bank) and what the rest costs. Click it at the Auction House to search for what you're missing: all at once with DaylightMogul, one per click otherwise.
+- DIY heirlooms: endgame enchants on white gear with no level requirement (Skinning Knife, Thin Cloth Armor, Linen Cloak...), one per slot for your spec, following Wowhead's WoW: Forever guide. The Base button finds the item to put each one on.
 - Solo and Dungeon profiles, each with its own Stats and Show choices.
 - Remembers which vendors sell what.
 - Uses DaylightUI's look when DaylightUI is installed.
@@ -26,6 +28,7 @@ Unzip into `World of Warcraft/_forever_/Interface/AddOns/` so you get `AddOns/Bu
 - `/bshop`: open or close the window
 - `/bshop profile <name>`: switch profile
 - `/bshop add <item> [category] [stat]`: add any item yourself (`/bshop remove <item>` removes it)
+- `/bshop mats <enchant>`: an enchant's reagents (part of the name works, e.g. `/bshop mats crusader`); at the AH it searches them
 - `/bshop elixirs one|stat|auto`: set how elixirs stack
 - `/bshop lf <message with {item}>`, `/bshop channel <name>`: set the LF message and channel
 - `/bshop text <item>`: show an item's raw effect text, for bug reports
@@ -45,7 +48,3 @@ None are required.
 ## Notes
 
 Stacking rules follow the current WoW: Forever community guides. You get one flask, one Well Fed food and one oil or stone per weapon, and elixirs for different stats stack. If your game shows otherwise, BuffShop notices from your buffs. Buffs are read outside combat only.
-
-## License
-
-MIT, see `LICENSE`.

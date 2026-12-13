@@ -2,4 +2,5 @@ package-as: BuffShop
 
 ignore:
   - art
+  - tools
   - .github
