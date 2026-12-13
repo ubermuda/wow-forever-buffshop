@@ -111,6 +111,8 @@ SlashCmdList.BUFFSHOP = function(msg)
         CmdAdd(rest or "")
     elseif cmd == "remove" then
         CmdRemove(rest or "")
+    elseif cmd == "mats" then
+        ns.CmdMats(rest)
     elseif cmd == "lf" then
         if rest ~= "" then
             BuffShopDB.lfTemplate = rest:find("{item}") and rest or (rest .. " {item}")
@@ -187,7 +189,7 @@ SlashCmdList.BUFFSHOP = function(msg)
             ns.Print("couldn't read your talents (no points spent yet?).")
         end
     elseif cmd == "help" then
-        ns.Print("/bshop – toggle window · /bshop level 40 · /bshop add <item> [category] [stat] · /bshop remove <item> · /bshop lf <message with {item}> · /bshop channel <name> · /bshop audit · /bshop profile <name> · /bshop text <item> · /bshop elixirs one|stat|auto · /bshop defaults · /bshop minimap (show/hide button) · /bshop ah (toggle auto-open at AH) · /bshop options (settings in Daylight UI) · /bshop refreshdb (re-read ForeverDB) · /bshop reset")
+        ns.Print("/bshop – toggle window · /bshop level 40 · /bshop add <item> [category] [stat] · /bshop remove <item> · /bshop mats <enchant> (reagents; searches them at the AH) · /bshop lf <message with {item}> · /bshop channel <name> · /bshop audit · /bshop profile <name> · /bshop text <item> · /bshop elixirs one|stat|auto · /bshop defaults · /bshop minimap (show/hide button) · /bshop ah (toggle auto-open at AH) · /bshop options (settings in Daylight UI) · /bshop refreshdb (re-read ForeverDB) · /bshop reset")
     else
         if ns.Toggle then ns.Toggle() end
     end

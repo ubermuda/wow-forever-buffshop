@@ -8,9 +8,10 @@ local LF_COOLDOWN = 15
 local SendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 local lastLF = -LF_COOLDOWN
 
--- Rows that get the LF button: enchanter services and quest/rep-only items.
+-- Rows that get the LF button: enchanter services, DIY heirloom enchants and
+-- quest/rep-only items.
 function ns.WantsLF(it)
-    return it.kind == "spell" or it.src == "quest" or it.src == "rep"
+    return it.kind == "spell" or it.c == "heirloom" or it.src == "quest" or it.src == "rep"
 end
 
 function ns.LFText(r)

@@ -14,6 +14,7 @@
 Daylight.lua
 Data.lua
 GearData.lua
+EnchantMats.lua
 Core.lua
 Effects.lua
 Profiles.lua
@@ -21,6 +22,8 @@ Market.lua
 Chat.lua
 ForeverDBSource.lua
 Sources.lua
+Mats.lua
+Heirlooms.lua
 Stacking.lua
 UI.lua
 MinimapButton.lua

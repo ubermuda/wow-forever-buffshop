@@ -25,6 +25,7 @@ function ns.AddItem(it)
     Index(it)
 end
 ns.merchantItems = {}
+ns.watchIds = ns.watchIds or {}   -- other item IDs whose names show in the list
 ns.cache = {}
 
 local requestedAt = {}
@@ -404,6 +405,8 @@ function ns.Compute()
             if a.st.req ~= b.st.req then return a.st.req > b.st.req end
             return a.st.name < b.st.name
         end)
+        -- DIY heirlooms: picked per slot, not from the item lines.
+        if cat.key == "heirloom" and ns.HeirloomRows then rows = ns.HeirloomRows(view, info) end
         if #rows > 0 then sections[#sections + 1] = { key = cat.key, title = cat.title, rows = rows } end
       end
     end
@@ -553,7 +556,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "SPELL_DATA_LOAD_RESULT" then
         ns.QueueRefresh()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
-        if ns.byId[arg1] then ns.QueueRefresh() end
+        if ns.byId[arg1] or ns.watchIds[arg1] then ns.QueueRefresh() end
     elseif event == "BAG_UPDATE_DELAYED" then
         ns.QueueRefresh()
     elseif event == "MERCHANT_SHOW" then

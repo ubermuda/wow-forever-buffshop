@@ -381,6 +381,14 @@ function ns.BuildSourceCopy(D, items, recipes)
     for _, it in ipairs(ns.items) do
         if it.kind ~= "spell" and not seen[it.id] then list[#list + 1] = it; seen[it.id] = true end
     end
+    -- DIY heirloom base items (vendor gear): where to buy them.
+    for _, id in ipairs(ns.HeirloomBases and ns.HeirloomBases() or {}) do
+        if not seen[id] then
+            local rec = D.item[id]
+            list[#list + 1] = { id = id, n = type(rec) == "table" and rec[1] or "" }
+            seen[id] = true
+        end
+    end
 
     local src, rsrc = {}, {}
     for _, it in ipairs(list) do

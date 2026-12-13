@@ -127,7 +127,7 @@ end
 -- (vendor lists differ). ForeverDB is only loaded to build the first copy;
 -- after that the copy is refreshed when something else loads ForeverDB, or on
 -- /bshop refreshdb.
-local FORMAT = 2
+local FORMAT = 3   -- 3: where to get the DIY heirloom base items
 
 -- Saved as arrays, not keyed tables: a third of the size on disk.
 --   item:   { id, name, category, level, enchantLevel or false }

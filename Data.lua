@@ -165,6 +165,7 @@ ns.CATEGORIES = {
     { key = "weapon",  title = "Weapon oils & stones" },
     { key = "gear",    title = "Permanent upgrades" },
     { key = "enchant", title = "Enchants" },
+    { key = "heirloom", title = "DIY heirlooms (enchanted low-level gear)" },
     { key = "special", title = "Special buffs" },
     { key = "custom",  title = "My items" },
 }
